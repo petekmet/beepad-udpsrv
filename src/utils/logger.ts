@@ -24,7 +24,8 @@ export type LogEvent =
     | "measurement"  // persisting a measurement
     | "notification" // battery / weight-alarm notifications
     | "fw"           // firmware update over NB-IoT (offer, chunks, reports)
-    | "health";      // scale health trailer: reset cause, modem re-attaches (packetType 3)
+    | "health"       // scale health trailer: reset cause, modem re-attaches (packetType 3)
+    | "schedule";    // measurement schedule: pending change sent, scale's report (packetType 4)
 
 export interface LogFields {
     trace?: string;       // per-datagram correlation id (see newTrace)

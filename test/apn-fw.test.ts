@@ -28,6 +28,16 @@ jest.mock("../src/fw/fw-store", () => ({
     },
 }));
 
+jest.mock("../src/service/schedule-service", () => ({
+    ...jest.requireActual("../src/service/schedule-service"),
+    DatastoreScheduleStore: class {
+        async update(_id: number, fn: (row: unknown, exists: boolean) => { result: unknown }) {
+            const { DeviceSchedule } = jest.requireActual("../src/model/device-schedule.entity");
+            return fn(new DeviceSchedule(), false).result;
+        }
+    },
+}));
+
 import { processUplinkData } from "../src/service/apn-service";
 import { resetFwCachesForTest } from "../src/fw/fw-service";
 

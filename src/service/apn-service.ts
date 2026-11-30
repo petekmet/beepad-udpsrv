@@ -8,7 +8,8 @@ import { uplinkPacket, UplinkPacketHeader, uplinkPacketHeader } from "../utils/s
 import { processEmailAlerts } from "./email-service";
 import { createMeasurementFromPacket, saveMeasurementForDevice } from "./measurement-service";
 import logger, { evt } from "../utils/logger";
-import { FwVersionTrailer, HealthTrailer, splitMeasurementFw, UPLINK_MEASUREMENT, UPLINK_MEASUREMENT_FW, UPLINK_MEASUREMENT_HEALTH, UPLINK_SERVICE } from "../fw/fw-protocol";
+import { FwVersionTrailer, HealthTrailer, ScheduleTrailer, splitMeasurementFw, UPLINK_MEASUREMENT, UPLINK_MEASUREMENT_FW, UPLINK_MEASUREMENT_HEALTH, UPLINK_MEASUREMENT_SCHEDULE, UPLINK_SERVICE } from "../fw/fw-protocol";
+import { DatastoreScheduleStore, onScheduleUplink } from "./schedule-service";
 import { onHealthReport } from "./health-service";
 import { offerFor, onServiceUplink, onVersionReport } from "../fw/fw-service";
 import { DatastoreFwStore } from "../fw/fw-store";
@@ -89,18 +90,19 @@ export async function processUplinkData(
     }
 
     const type = packetHeader.packetType;
-    if (type !== UPLINK_MEASUREMENT && type !== UPLINK_MEASUREMENT_FW && type !== UPLINK_MEASUREMENT_HEALTH) {
+    if (type !== UPLINK_MEASUREMENT && type !== UPLINK_MEASUREMENT_FW && type !== UPLINK_MEASUREMENT_HEALTH && type !== UPLINK_MEASUREMENT_SCHEDULE) {
         logger.warn("WARNING: unknown packet type %d", packetHeader.packetType, evt("uplink", ctx));
         return undefined;
     }
 
     // packetType 2 = the type 0 measurement plus a firmware version trailer,
-    // packetType 3 = type 2 plus a health trailer
+    // packetType 3 = type 2 plus a health trailer, packetType 4 = type 3 plus a schedule trailer
     let measurementPayload = packetPayload;
     let version: FwVersionTrailer | undefined;
     let health: HealthTrailer | undefined;
-    if (type === UPLINK_MEASUREMENT_FW || type === UPLINK_MEASUREMENT_HEALTH) {
-        const split = splitMeasurementFw(packetPayload, type === UPLINK_MEASUREMENT_HEALTH);
+    let schedule: ScheduleTrailer | undefined;
+    if (type === UPLINK_MEASUREMENT_FW || type === UPLINK_MEASUREMENT_HEALTH || type === UPLINK_MEASUREMENT_SCHEDULE) {
+        const split = splitMeasurementFw(packetPayload, type >= UPLINK_MEASUREMENT_HEALTH, type === UPLINK_MEASUREMENT_SCHEDULE);
         if (!split) {
             logger.warn("WARNING: packet type %d with bad length %d", type, packetPayload.length, evt("uplink", ctx));
             return undefined;
@@ -108,6 +110,7 @@ export async function processUplinkData(
         measurementPayload = split.measurement;
         version = split.version;
         health = split.health;
+        schedule = split.schedule;
     }
 
     try {
@@ -136,6 +139,17 @@ export async function processUplinkData(
             logger.error("FW version/offer handling failed: %s", (e as Error)?.stack ?? e, evt("fw", ctx));
         }
 
+        // measurement schedule: a pending change answers the downlink request when neither a
+        // firmware offer nor Device.downlinkData does (runs for a duplicate cnt too, see above)
+        let scheduleDownlink: Buffer | undefined;
+        try {
+            const downlinkDataGoesOut = !duplicate && !!downlinkData && downlinkData.length > 0;
+            scheduleDownlink = await onScheduleUplink(new DatastoreScheduleStore(connection), device, schedule,
+                packet.flags.downlinkRequest, !offer && !downlinkDataGoesOut, trace);
+        } catch (e) {
+            logger.error("Schedule handling failed: %s", (e as Error)?.stack ?? e, evt("schedule", ctx));
+        }
+
         if (!duplicate) {
             await processEmailAlerts(connection, device, measurement, trace);
             const sendDownlinkData = packet.flags.downlinkRequest && !offer;
@@ -147,6 +161,9 @@ export async function processUplinkData(
         }
         if (offer) {
             return messageWithMac(createDownlinkMessage(packetHeader, offer), key);
+        }
+        if (scheduleDownlink) {
+            return messageWithMac(createDownlinkMessage(packetHeader, scheduleDownlink), key);
         }
         if (packet.flags.downlinkRequest) {
             // nothing pending: answer with the time (downlink type 0), so the scale
