@@ -157,6 +157,16 @@ export async function processUplinkData(
             if (!offer && sendDownlinkData && downlinkData) {
                 return messageWithMac(createDownlinkMessage(packetHeader, downlinkData), key);
             }
+            // A queued reset also answers an uplink that didn't ask for a downlink: a scale whose
+            // clock went back stops asking for weeks (the firmware's 24 h check compares against
+            // the last request's time), and the scale still processes a downlink that arrives
+            // right after its send. It stays queued, so the boot uplink after the reset, which
+            // does ask, takes it and clears it. Only reset: it proves itself by that request;
+            // any other command would be repeated on every uplink until the next request.
+            if (!offer && !packet.flags.downlinkRequest && isResetCommand(downlinkData)) {
+                logger.info("Queued reset sent without a downlink request", evt("measurement", ctx));
+                return messageWithMac(createDownlinkMessage(packetHeader, downlinkData!), key);
+            }
             logger.info("Measurement on %s saved on %s", new Date(packet.measurementTimestamp * 1000), measurement.asOn, evt("measurement", ctx));
         }
         if (offer) {
@@ -174,3 +184,10 @@ export async function processUplinkData(
         logger.warn("WARNING: could not decode packet", evt("uplink", ctx));
     }
 }
+
+/** Device.downlinkData that is the reset command (type 0x02, no body). */
+export function isResetCommand(downlinkData?: Buffer): boolean {
+    return !!downlinkData && downlinkData.length === 1 && downlinkData[0] === DOWNLINK_RESET;
+}
+
+const DOWNLINK_RESET = 0x02;
