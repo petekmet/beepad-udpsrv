@@ -9,6 +9,7 @@ export const UPLINK_MEASUREMENT = 0;
 export const UPLINK_SERVICE = 1;
 export const UPLINK_MEASUREMENT_FW = 2; // measurement + 6-byte firmware version trailer
 export const UPLINK_MEASUREMENT_HEALTH = 3; // type 2 + 4-byte health trailer
+export const UPLINK_MEASUREMENT_SCHEDULE = 4; // type 3 + 8-byte schedule trailer
 
 // service uplink commands (first payload byte of packetType 1)
 export const FW_CHUNK_REQ = 0x10;
@@ -65,17 +66,28 @@ export interface HealthTrailer {
     failedSends: number;       // exchanges the modem failed
 }
 
+/** The measurement intervals a scale runs (packetType 4), minutes. */
+export interface ScheduleTrailer {
+    summerDay: number;
+    summerNight: number;
+    winterDay: number;
+    winterNight: number;
+}
+
 export const MEASUREMENT_BODY_SIZE = 35; // packetType 0 payload without its 4-byte CMAC
 export const FW_TRAILER_SIZE = 6;
 export const HEALTH_TRAILER_SIZE = 4;
+export const SCHEDULE_TRAILER_SIZE = 8;
 
 /**
- * Split a packetType 2 or 3 payload (everything after the 17-byte header, CMAC
+ * Split a packetType 2, 3 or 4 payload (everything after the 17-byte header, CMAC
  * included) into a packetType 0 payload and the trailers, so the measurement
  * goes through the existing decoder unchanged.
  */
-export function splitMeasurementFw(payload: Buffer, withHealth = false): { measurement: Buffer; version: FwVersionTrailer; health?: HealthTrailer } | undefined {
-    const trailers = FW_TRAILER_SIZE + (withHealth ? HEALTH_TRAILER_SIZE : 0);
+export function splitMeasurementFw(payload: Buffer, withHealth = false, withSchedule = false):
+    { measurement: Buffer; version: FwVersionTrailer; health?: HealthTrailer; schedule?: ScheduleTrailer } | undefined {
+    if (withSchedule) withHealth = true; // type 4 = type 3 + schedule
+    const trailers = FW_TRAILER_SIZE + (withHealth ? HEALTH_TRAILER_SIZE : 0) + (withSchedule ? SCHEDULE_TRAILER_SIZE : 0);
     if (payload.length !== MEASUREMENT_BODY_SIZE + trailers + 4) return undefined;
     const t = payload.subarray(MEASUREMENT_BODY_SIZE, MEASUREMENT_BODY_SIZE + trailers);
     const measurement = Buffer.concat([
@@ -83,10 +95,14 @@ export function splitMeasurementFw(payload: Buffer, withHealth = false): { measu
         payload.subarray(MEASUREMENT_BODY_SIZE + trailers),
     ]);
     const h = t.subarray(FW_TRAILER_SIZE);
+    const s = t.subarray(FW_TRAILER_SIZE + HEALTH_TRAILER_SIZE);
     return {
         measurement,
         version: { major: t[0], minor: t[1], patch: t[2], build: t.readUInt16LE(3), blVersion: t[5] },
         health: withHealth ? { resetCause: h[0], reattachAttempts: h[1], reattachRecovered: h[2], failedSends: h[3] } : undefined,
+        schedule: withSchedule
+            ? { summerDay: s.readUInt16LE(0), summerNight: s.readUInt16LE(2), winterDay: s.readUInt16LE(4), winterNight: s.readUInt16LE(6) }
+            : undefined,
     };
 }
 
