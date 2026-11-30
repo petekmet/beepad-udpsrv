@@ -139,6 +139,36 @@ describe("apn-service with firmware update", () => {
     });
 });
 
+describe("queued reset without a downlink request", () => {
+    test("is sent and stays queued for the boot uplink", async () => {
+        const { header, payload } = type2(false);
+        const h = uplinkPacketHeader.decode(new Uint8Array(header), true);
+        const reply = (await processUplinkData({} as any, device(), h, payload, "t", Buffer.from("02", "hex")))!;
+        expect(reply[16]).toBe(0x02);
+        expect(reply.readUInt16LE(17)).toBe(0);
+        expect(saved.length).toBe(1);
+        expect(saved[0].downlinkDataSent).toBeFalsy(); // not cleared
+        checkMac(reply);
+    });
+
+    test("other commands still wait for a request", async () => {
+        const { header, payload } = type2(false);
+        const h = uplinkPacketHeader.decode(new Uint8Array(header), true);
+        expect(await processUplinkData({} as any, device(), h, payload, "t", Buffer.from("03", "hex"))).toBeUndefined();
+        expect(await processUplinkData({} as any, device(), h, payload, "t", Buffer.from("0E0100", "hex"))).toBeUndefined();
+    });
+
+    test("a pending firmware offer is not overridden", async () => {
+        setJob("CREATED");
+        const { header, payload } = type2(false);
+        const h = uplinkPacketHeader.decode(new Uint8Array(header), true);
+        // no request: no offer is made either, but the reset still goes (the job waits for the reboot's request)
+        const reply = (await processUplinkData({} as any, device(), h, payload, "t", Buffer.from("02", "hex")))!;
+        expect(reply[16]).toBe(0x02);
+        expect(memory.job!.state).toBe("CREATED");
+    });
+});
+
 describe("duplicate cnt after a reboot", () => {
     test("version is still reported and the offer still sent, the measurement is not saved", async () => {
         setJob("CREATED");
