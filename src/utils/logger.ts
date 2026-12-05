@@ -1,20 +1,20 @@
 import { env } from "process";
 import { randomUUID } from "crypto";
 import { createLogger, format, transports, Logger } from "winston";
-import LokiTransport from "winston-loki";
 
-// --- Correlation model -----------------------------------------------------
-// Loki LABELS are indexed and define the stream, so they MUST stay low
-// cardinality. We only ever label:
-//   app   – static ("beepad-udpsrv"), set on the transport
-//   event – a small fixed set (see LogEvent)
-//   level – added automatically by winston-loki
-// Everything high-cardinality (device address, deviceId, trace id, srcIp…)
-// travels as JSON FIELDS on the log line and is filtered at query time. That
-// keeps stream cardinality bounded while still allowing correlation, e.g.
-//   {app="beepad-udpsrv", event="notification"}                 – all notifications
-//   {app="beepad-udpsrv"} | json | device="<addr>"              – one device
-//   {app="beepad-udpsrv"} | json | trace="<id>"                 – one datagram, end to end
+// --- Output and correlation model -----------------------------------------
+// Every log entry is ONE JSON line on stdout. Grafana Alloy tails the Docker
+// log and ships it to Loki (no in-process Loki transport), so a line looks like
+//   {"time":"…","level":"info","event":"measurement","msg":"…","trace":"0f8e49ae","device":"…"}
+// Alloy turns `level` and `event` into Loki LABELS (low cardinality, a small
+// fixed set: see LogEvent) and attaches the context fields (trace, device,
+// deviceName, deviceId, srcIp) as structured metadata. Any other field stays in
+// the JSON line and is reachable with LogQL `| json`:
+//   {app="beepad-udpsrv", event="notification"}               – all notifications
+//   {app="beepad-udpsrv"} | device="<addr>"                    – one device
+//   {app="beepad-udpsrv"} | trace="<id>"                       – one datagram, end to end
+//   {app="beepad-udpsrv"} | json | chunk > 10                  – any other field
+// Set LOG_FORMAT=pretty for the old human-readable console format (local dev).
 // ---------------------------------------------------------------------------
 
 export type LogEvent =
@@ -37,11 +37,9 @@ export interface LogFields {
 }
 
 /**
- * Build the winston meta for a log call: promotes `event` to a low-cardinality
- * Loki LABEL and carries the rest as high-cardinality JSON fields. Use this
- * everywhere instead of hand-writing `{ labels: { … } }` — that was error prone
- * (the old code had a silent `labelse` typo and also promoted device address,
- * which is high cardinality, to a label).
+ * Build the winston meta for a log call: `event` becomes a low-cardinality Loki
+ * LABEL downstream, the rest are high-cardinality JSON fields. Use this
+ * everywhere instead of hand-writing `{ labels: { … } }`.
  */
 export function evt(event: LogEvent, fields: LogFields = {}) {
     return { labels: { event }, ...fields };
@@ -52,35 +50,44 @@ export function newTrace(): string {
     return randomUUID().slice(0, 8);
 }
 
-// Base pipeline: timestamp + printf-style %s interpolation. Transport-specific
-// formats below decide the final shape (readable console vs JSON for Loki).
+// Base pipeline: timestamp + printf-style %s interpolation.
 const baseFormat = format.combine(format.timestamp(), format.splat());
+
+/** One JSON object per line: time, level, event, msg first, then the context fields. */
+export const jsonLine = format.printf((info: any) => {
+    const { level, message, timestamp, labels, ...rest } = info;
+    const entry: Record<string, unknown> = { time: timestamp, level };
+    if (labels?.event) entry.event = labels.event;
+    entry.msg = message;
+    return JSON.stringify({ ...entry, ...rest }, jsonSafe);
+});
+
+/** Human-readable line for local development (LOG_FORMAT=pretty). */
+const prettyLine = format.printf((info: any) => {
+    const { level, message, timestamp, labels, ...rest } = info;
+    const ev = labels?.event ? ` [${labels.event}]` : "";
+    const extra = Object.keys(rest).length ? " " + JSON.stringify(rest, jsonSafe) : "";
+    return `${timestamp} ${level}${ev}: ${message}${extra}`;
+});
+
+/** Keep JSON.stringify total: bigint as string, Buffer as hex, Error with its stack. */
+function jsonSafe(_key: string, value: unknown): unknown {
+    if (typeof value === "bigint") return value.toString();
+    if (value && typeof value === "object" && (value as any).type === "Buffer" && Array.isArray((value as any).data)) {
+        return Buffer.from((value as any).data).toString("hex");
+    }
+    if (value instanceof Error) return { name: value.name, message: value.message, stack: value.stack };
+    return value;
+}
 
 const logger: Logger = createLogger({
     level: "debug",
     format: baseFormat,
     transports: [
         new transports.Console({
-            format: format.printf((info: any) => {
-                const { level, message, timestamp, labels, ...rest } = info;
-                const ev = labels?.event ? ` [${labels.event}]` : "";
-                const extra = Object.keys(rest).length ? " " + JSON.stringify(rest) : "";
-                return `${timestamp} ${level}${ev}: ${message}${extra}`;
-            }),
+            format: env.LOG_FORMAT === "pretty" ? prettyLine : jsonLine,
         }),
     ],
 });
-
-// Only ship to Loki when configured. Keeps local/dev and tests console-only
-// instead of crashing on an undefined LOKI_URL.
-if (env.LOKI_URL) {
-    logger.add(new LokiTransport({
-        host: env.LOKI_URL,
-        labels: { app: "beepad-udpsrv" },
-        // JSON line so LogQL `| json` can filter on device/trace/etc.
-        format: format.json(),
-        replaceTimestamp: true,
-    }));
-}
 
 export default logger;
