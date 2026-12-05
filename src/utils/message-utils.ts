@@ -1,4 +1,5 @@
 import { AesCmac } from "aes-cmac";
+import logger, { evt } from "./logger";
 import { downlinkPacketHeader, unixtime, UplinkPacketHeader } from "./structbuffer";
 
 export function createDownlinkMessage(packetHeader: UplinkPacketHeader, downlinkData?: Buffer): Buffer {
@@ -19,7 +20,7 @@ export function createDownlinkMessage(packetHeader: UplinkPacketHeader, downlink
         packetLength: packetLength,
     }, true);
     let outputBuffer = Buffer.concat([Buffer.from(header.buffer), Buffer.from(payload)]);
-    console.log("Downlink buffer:", outputBuffer);
+    logger.debug("Downlink buffer %s", outputBuffer.toString("hex"), evt("server"));
     return outputBuffer;
 }
 

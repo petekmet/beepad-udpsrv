@@ -30,7 +30,7 @@ export async function saveMeasurementForDevice(connection: Connection, device: D
         y.year = year;
         y._ancestorKey = device.getKey();
         y = await yearRepo.insert(y);
-        logger.info("Year created %s", y.getKey(), evt("measurement", ctx));
+        logger.info("Year created %s", y.getKey().path.join("/"), evt("measurement", ctx));
     }
 
     let m = await monthRepo.query().setAncestorKey(y!.getKey()).filter("month", month).findOne();
@@ -39,7 +39,7 @@ export async function saveMeasurementForDevice(connection: Connection, device: D
         m.month = month;
         m._ancestorKey = y.getKey();
         m = await monthRepo.insert(m);
-        logger.info("Month created %s", m.getKey(), evt("measurement", ctx));
+        logger.info("Month created %s", m.getKey().path.join("/"), evt("measurement", ctx));
     }
 
     let d = await dayRepo.query().setAncestorKey(m!.getKey()).filter("day", day).findOne();
@@ -48,7 +48,7 @@ export async function saveMeasurementForDevice(connection: Connection, device: D
         d.day = day;
         d._ancestorKey = m.getKey();
         d = await dayRepo.insert(d);
-        logger.info("Day created %s", d.getKey(), evt("measurement", ctx));
+        logger.info("Day created %s", d.getKey().path.join("/"), evt("measurement", ctx));
     }
 
     measurement._ancestorKey = d.getKey();

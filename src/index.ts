@@ -1,5 +1,6 @@
 import express, { Express, Request, Response } from "express";
 import { startUdpServer } from "./apn-server";
+import logger, { evt } from "./utils/logger";
 
 async function healthMethod(req: Request, res: Response) {
     res.send("OK3");
@@ -14,8 +15,8 @@ webserver.route("/health").get(healthMethod);
 
 // TODO: extract to a separate file
 webserver.listen(8080, () => {
-    console.log("Web server is ⚡️running on 8080");
+    logger.info("Web server running on 8080", evt("server"));
 });
 
 startUdpServer();
-console.log("udpsrv started, v1.15, at", new Date());
+logger.info("udpsrv started, v1.15", evt("server"));
