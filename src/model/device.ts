@@ -88,4 +88,11 @@ export class Device extends BaseEntity {
     // new fields specific for NB-IoT device
     @Field()
     public batteryLow: boolean = false;
+
+    // When a shutdown command (downlink 03) last went out to the scale. The next uplink with
+    // the shutdown flag reads it as the reason and clears it. Other services save the whole
+    // Device from their own model and may drop it; the reason then falls back to the
+    // battery / weight checks (see shutdownReason in email-service.ts).
+    @Field()
+    public shutdownOrderedAt: Date | null = null;
 }
