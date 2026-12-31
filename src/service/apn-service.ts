@@ -132,7 +132,8 @@ export async function processUplinkData(
         let offer: Buffer | undefined;
         try {
             const fwStore = new DatastoreFwStore(connection);
-            if (version) await onVersionReport(fwStore, device, version, trace);
+            if (version) await onVersionReport(fwStore, device, version, trace, new Date(),
+                packet.flags.lfClockReported ? !!packet.flags.lfClockCrystal : null);
             if (health) await onHealthReport(connection, device, health, trace);
             if (packet.flags.downlinkRequest) offer = await offerFor(fwStore, device, version, trace);
         } catch (e) {

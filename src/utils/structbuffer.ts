@@ -29,7 +29,8 @@ interface UplinkFlags {
     downlinkRequest: boolean,
     lastDownlinkSuccess: boolean,
     weatherSensorFault: boolean,
-    reserved: number
+    lfClockCrystal: boolean,
+    lfClockReported: boolean
 }
 
 export interface UplinkPacket {
@@ -80,7 +81,8 @@ export const uplinkFlags = bitFields(uint8_t, {
     downlinkRequest: 1,
     lastDownlinkSuccess: 1,
     weatherSensorFault: 1, // BME280 unreadable; temperature/humidity/pressure are 0
-    reserved: 2
+    lfClockCrystal: 1, // 32 kHz clock runs from the crystal, 0 = RC; valid only with lfClockReported
+    lfClockReported: 1 // firmware reports lfClockCrystal (older firmware sends 0 in both bits)
 });
 
 export const uplinkPacket = new StructBuffer<UplinkPacket>("uplink", {
