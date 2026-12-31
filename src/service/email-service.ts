@@ -69,6 +69,50 @@ export async function processEmailAlerts(connection: Connection, device: Device,
             }
         }
     }
+
+    processShutdown(device, measurement, trace);
+}
+
+// The firmware's own shutdown limits (beepad-scale-arduino): battery.cpp BATTERY_CRITICALLY_LOW
+// below 3200 mV, weight.cpp offload shutdown below 3500 g on all cells together.
+export const SHUTDOWN_BATTERY_MV = 3200;
+export const SHUTDOWN_NO_WEIGHT_KG = 3.5;
+// A shutdown command older than this is not taken as the reason any more.
+const SHUTDOWN_ORDER_VALID_MS = 7 * 24 * 3600 * 1000;
+
+export type ShutdownReason = "REMOTE" | "BATTERY" | "NO_WEIGHT";
+
+/**
+ * Why the scale switches off after this uplink. The firmware sends only the shutdown flag,
+ * and it has exactly three reasons to set it: a shutdown command, a critically low battery,
+ * or no weight on it for four measurements. Undefined when none of them fits the reading.
+ */
+export function shutdownReason(measurement: Measurement, shutdownOrderedAt: Date | null | undefined, now = new Date()): ShutdownReason | undefined {
+    if (shutdownOrderedAt && now.getTime() - new Date(shutdownOrderedAt).getTime() < SHUTDOWN_ORDER_VALID_MS) return "REMOTE";
+    if (measurement.battery > 0 && measurement.battery < SHUTDOWN_BATTERY_MV) return "BATTERY";
+    const cells = [measurement.weight0, measurement.weight1, measurement.weight2, measurement.weight3];
+    if (cells.every(c => c !== undefined && c !== null) && cells.reduce((a, c) => a! + c!, 0)! < SHUTDOWN_NO_WEIGHT_KG) return "NO_WEIGHT";
+    return undefined;
+}
+
+/**
+ * The first uplink that carries the shutdown flag (a scale that defers its shutdown during a
+ * firmware update repeats it) asks admin-api to email the owner. admin-api checks the
+ * Settings toggle and picks the template. Clears Device.shutdownOrderedAt (saved by the caller).
+ */
+export function processShutdown(device: Device, measurement: Measurement, trace: string, now = new Date()) {
+    if (!measurement.shutdown) return;
+    const ctx = { trace, device: device.address, deviceName: device.name, deviceId: device._id };
+    const reason = shutdownReason(measurement, device.shutdownOrderedAt, now);
+    device.shutdownOrderedAt = null;
+    if (device.lastMeasurement?.shutdown) {
+        logger.info("Device %s still reports shutdown, already notified", device.address, evt("notification", ctx));
+        return;
+    }
+    logger.info("Device %s is switching off, reason %s", device.address, reason ?? "unknown", evt("notification", { ...ctx, reason }));
+    postNotify("/internal/notify/shutdown", {
+        deviceId: device._id, reason: reason ?? null, batteryMv: measurement.battery, weight: measurement.weight,
+    }, ctx);
 }
 
 /**

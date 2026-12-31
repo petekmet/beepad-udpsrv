@@ -55,6 +55,10 @@ export async function saveMeasurementForDevice(connection: Connection, device: D
     measurement = await measurementRepo.insert(measurement);
     device.lastMeasurement = measurement;
     if(downlinkDataSent){ // only when Device.downlinkData went out (a firmware offer keeps it queued)
+        if (isShutdownCommandHex(device.downlinkData)) {
+            device.shutdownOrderedAt = new Date();
+            logger.info("Shutdown command sent to device %s", device.address, evt("measurement", ctx));
+        }
         device.downlinkData = "";
     }
 
@@ -62,6 +66,11 @@ export async function saveMeasurementForDevice(connection: Connection, device: D
     const deviceRepostory = connection.getRepository(Device);
     await deviceRepostory.update(device);
     logger.info("Measurement %s stored, device %s updated", measurement._id, device._id, evt("measurement", ctx));
+}
+
+/** Device.downlinkData holding the shutdown command (type 0x03, see the firmware's downlink.cpp). */
+export function isShutdownCommandHex(downlinkData?: string | null): boolean {
+    return !!downlinkData && downlinkData.trim().toLowerCase() === "03";
 }
 
 export function createMeasurementFromPacket(packet: UplinkPacket, device: Device, trace: string): Measurement {
