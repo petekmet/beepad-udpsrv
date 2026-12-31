@@ -93,6 +93,16 @@ describe("apn-service with firmware update", () => {
         checkMac(reply!);
     });
 
+    test("flags bit 6 reports the 32 kHz crystal, stored with the version", async () => {
+        const { header, payload } = type2(false);
+        const h = uplinkPacketHeader.decode(new Uint8Array(header), true);
+        await processUplinkData({} as any, device(), h, payload, "t");
+        expect((memory.versions[0] as { lfClockCrystal: boolean }).lfClockCrystal).toBe(false);
+        payload[34] |= 0x40;
+        await processUplinkData({} as any, device(), h, payload, "t");
+        expect((memory.versions[1] as { lfClockCrystal: boolean }).lfClockCrystal).toBe(true);
+    });
+
     test("a pending offer goes ahead of downlinkData, which stays queued", async () => {
         setJob("CREATED");
         const { header, payload } = type2(true);

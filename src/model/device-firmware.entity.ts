@@ -21,6 +21,11 @@ export class DeviceFirmware extends BaseEntity {
     @Field()
     public bootloaderVersion: number = 0;
 
+    // 32 kHz clock source from the uplink flags: true = crystal passed the boot
+    // check, false = RC oscillator (also every firmware before that flag)
+    @Field()
+    public lfClockCrystal?: boolean;
+
     @Field()
     public reportedAt: Date = new Date();
 

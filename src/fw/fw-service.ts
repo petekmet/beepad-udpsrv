@@ -108,13 +108,19 @@ async function expireIfDue(store: FwStore, job: FwUpdateJob, now: Date, ctx: Log
  * A packetType 2 uplink: remember the running firmware (written only when it
  * changed) and close the active job when the device runs its target.
  */
-export async function onVersionReport(store: FwStore, device: Device, v: FwVersionTrailer, trace: string, now = new Date()): Promise<void> {
+/**
+ * lfClockCrystal is the uplink flag that says the scale's 32 kHz clock runs from
+ * the crystal; firmware before that flag sends 0 and always runs on RC.
+ */
+export async function onVersionReport(store: FwStore, device: Device, v: FwVersionTrailer, trace: string, now = new Date(), lfClockCrystal = false): Promise<void> {
     const ctx = deviceCtx(device, trace);
     const version = versionString(v);
     let df = await store.findDeviceFirmware(device._id);
-    if (!df || df.reportedVersion !== version || df.reportedBuild !== v.build || df.bootloaderVersion !== v.blVersion) {
-        logger.info("Firmware %s+%d, bootloader OTA level %d (was %s)", version, v.build, v.blVersion,
-            df ? `${df.reportedVersion}+${df.reportedBuild}, level ${df.bootloaderVersion}` : "unknown", evt("fw", ctx));
+    if (!df || df.reportedVersion !== version || df.reportedBuild !== v.build || df.bootloaderVersion !== v.blVersion
+        || (df.lfClockCrystal ?? false) !== lfClockCrystal) {
+        logger.info("Firmware %s+%d, bootloader OTA level %d, 32 kHz clock %s (was %s)", version, v.build, v.blVersion,
+            lfClockCrystal ? "crystal" : "RC",
+            df ? `${df.reportedVersion}+${df.reportedBuild}, level ${df.bootloaderVersion}, ${df.lfClockCrystal ? "crystal" : "RC"}` : "unknown", evt("fw", ctx));
         if (!df) {
             df = new DeviceFirmware();
             df._id = device._id;
@@ -123,6 +129,7 @@ export async function onVersionReport(store: FwStore, device: Device, v: FwVersi
         df.reportedBuild = v.build;
         df.reportedVersionCode = versionCode(v.major, v.minor, v.patch, v.build);
         df.bootloaderVersion = v.blVersion;
+        df.lfClockCrystal = lfClockCrystal;
         df.reportedAt = now;
         await store.saveDeviceFirmware(df);
     }
