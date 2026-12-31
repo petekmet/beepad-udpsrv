@@ -260,13 +260,15 @@ describe("fw job flow", () => {
     test("32 kHz clock source is stored and a change rewrites the version row", async () => {
         const { store } = setup("COMPLETED");
         const d = device();
-        await onVersionReport(store, d, OLD, "t", at(0)); // older firmware: no flag, RC
-        expect(store.firmware.get(DEVICE_ID)!.lfClockCrystal).toBe(false);
+        await onVersionReport(store, d, OLD, "t", at(0)); // older firmware: not reported
+        expect(store.firmware.get(DEVICE_ID)!.lfClockCrystal).toBeNull();
         await onVersionReport(store, d, OLD, "t", at(600), true);
         expect(store.firmwareWrites).toBe(2);
         expect(store.firmware.get(DEVICE_ID)!.lfClockCrystal).toBe(true);
         await onVersionReport(store, d, OLD, "t", at(1200), true);
         expect(store.firmwareWrites).toBe(2);
+        await onVersionReport(store, d, OLD, "t", at(1800), false);
+        expect(store.firmware.get(DEVICE_ID)!.lfClockCrystal).toBe(false);
     });
 
     test("progress writes are throttled", async () => {

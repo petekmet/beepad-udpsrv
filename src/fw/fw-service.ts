@@ -110,17 +110,21 @@ async function expireIfDue(store: FwStore, job: FwUpdateJob, now: Date, ctx: Log
  */
 /**
  * lfClockCrystal is the uplink flag that says the scale's 32 kHz clock runs from
- * the crystal; firmware before that flag sends 0 and always runs on RC.
+ * the crystal (false = RC), or null when the firmware doesn't report it (flag bit 7 clear).
  */
-export async function onVersionReport(store: FwStore, device: Device, v: FwVersionTrailer, trace: string, now = new Date(), lfClockCrystal = false): Promise<void> {
+function clockName(crystal: boolean | null): string {
+    return crystal === null ? "not reported" : crystal ? "crystal" : "RC";
+}
+
+export async function onVersionReport(store: FwStore, device: Device, v: FwVersionTrailer, trace: string, now = new Date(), lfClockCrystal: boolean | null = null): Promise<void> {
     const ctx = deviceCtx(device, trace);
     const version = versionString(v);
     let df = await store.findDeviceFirmware(device._id);
     if (!df || df.reportedVersion !== version || df.reportedBuild !== v.build || df.bootloaderVersion !== v.blVersion
-        || (df.lfClockCrystal ?? false) !== lfClockCrystal) {
+        || (df.lfClockCrystal ?? null) !== lfClockCrystal) {
         logger.info("Firmware %s+%d, bootloader OTA level %d, 32 kHz clock %s (was %s)", version, v.build, v.blVersion,
-            lfClockCrystal ? "crystal" : "RC",
-            df ? `${df.reportedVersion}+${df.reportedBuild}, level ${df.bootloaderVersion}, ${df.lfClockCrystal ? "crystal" : "RC"}` : "unknown", evt("fw", ctx));
+            clockName(lfClockCrystal),
+            df ? `${df.reportedVersion}+${df.reportedBuild}, level ${df.bootloaderVersion}, ${clockName(df.lfClockCrystal ?? null)}` : "unknown", evt("fw", ctx));
         if (!df) {
             df = new DeviceFirmware();
             df._id = device._id;
