@@ -25,7 +25,8 @@ export type LogEvent =
     | "notification" // battery / weight-alarm notifications
     | "fw"           // firmware update over NB-IoT (offer, chunks, reports)
     | "health"       // scale health trailer: reset cause, modem re-attaches (packetType 3)
-    | "schedule";    // measurement schedule: pending change sent, scale's report (packetType 4)
+    | "schedule"     // measurement schedule: pending change sent, scale's report (packetType 4)
+    | "log";         // scale event log chunks (service uplink 0x12)
 
 export interface LogFields {
     trace?: string;       // per-datagram correlation id (see newTrace)
