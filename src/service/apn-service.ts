@@ -11,6 +11,7 @@ import logger, { evt } from "../utils/logger";
 import { FwVersionTrailer, HealthTrailer, ScheduleTrailer, splitMeasurementFw, UPLINK_MEASUREMENT, UPLINK_MEASUREMENT_FW, UPLINK_MEASUREMENT_HEALTH, UPLINK_MEASUREMENT_SCHEDULE, UPLINK_SERVICE } from "../fw/fw-protocol";
 import { DatastoreScheduleStore, onScheduleUplink } from "./schedule-service";
 import { onHealthReport } from "./health-service";
+import { DatastoreLogChunkStore, onLogChunk, SERVICE_LOG_CHUNK } from "./event-log-service";
 import { offerFor, onServiceUplink, onVersionReport } from "../fw/fw-service";
 import { DatastoreFwStore } from "../fw/fw-store";
 import { cacheDevice, cachedDevice } from "./device-cache";
@@ -79,6 +80,15 @@ export async function processUplinkData(
     const key = Buffer.from(device.nwkSKey, "hex");
 
     if (packetHeader.packetType === UPLINK_SERVICE) {
+        const body = packetPayload.subarray(0, packetPayload.length - 4);
+        if (body[0] === SERVICE_LOG_CHUNK) { // event log piece: stored, not answered
+            try {
+                await onLogChunk(new DatastoreLogChunkStore(connection), device, body, trace);
+            } catch (e) {
+                logger.error("Log chunk failed: %s", (e as Error)?.stack ?? e, evt("log", ctx));
+            }
+            return undefined;
+        }
         // firmware update service packet: no measurement, no flags, always answered
         try {
             const reply = await onServiceUplink(new DatastoreFwStore(connection), device, packetPayload.subarray(0, packetPayload.length - 4), trace);
